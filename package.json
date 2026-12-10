@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/job-sources",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "Public career-board adapters with normalized listings and explicit completeness",
   "license": "BUSL-1.1",
@@ -33,7 +33,7 @@
     "./manifest.json": "./dist/manifest.json"
   },
   "scripts": {
-    "build": "bun build src/index.ts src/manifest.ts --outdir dist --target bun --external @sinclair/typebox && tsc --emitDeclarationOnly && absolute-manifest emit",
+    "build": "bun build src/index.ts src/manifest.ts --outdir dist --target bun --external typebox --external 'typebox/*' && tsc --emitDeclarationOnly && absolute-manifest emit",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "check:package": "absolute-changelog check",
@@ -42,11 +42,11 @@
   "devDependencies": {
     "@types/bun": "^1.3.11",
     "typescript": "5.9.3",
-    "@absolutejs/changelog": "^0.6.0"
+    "@absolutejs/changelog": "^0.9.1"
   },
   "dependencies": {
     "@absolutejs/manifest": "^0.10.0",
-    "@sinclair/typebox": "^0.34.0"
+    "typebox": "^1.4.8"
   },
   "absolutejs": {
     "manifestContract": 2
