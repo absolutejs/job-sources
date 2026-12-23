@@ -1,3 +1,4 @@
+import { recordJobSourcesProblem, recordJobSourcesSuccess } from "./healthLog";
 export type JobProvider = "greenhouse" | "lever" | "ashby";
 export type JobBoard = {
   provider: JobProvider;
@@ -36,11 +37,46 @@ export type JobFeedResult = {
       | "invalid-response"
       | "invalid-listing"
       | "limit"
+      | "timeout"
       | "cancelled";
     status?: number;
     retryAfter?: string;
   }[];
 };
+/* What a finished `list` says about its provider, for
+ * `@absolutejs/job-sources/health`: the first provider failure among its
+ * issues, success when there is none, or nothing when the caller cancelled.
+ * Listing-level issues and the app's own limits say nothing about the provider. */
+const recordOutcome = (result: JobFeedResult) => {
+  const provider = result.source.provider;
+  if (result.issues.some((issue) => issue.code === "cancelled")) return;
+  for (const issue of result.issues) {
+    if (issue.code === "timeout")
+      return recordJobSourcesProblem("boards", provider, "timeout");
+    if (issue.code === "network")
+      return recordJobSourcesProblem("boards", provider, "down");
+    if (issue.code === "invalid-response")
+      return recordJobSourcesProblem("boards", provider, "protocol");
+    if (issue.code === "http") {
+      const status = issue.status ?? 0;
+      return recordJobSourcesProblem(
+        "boards",
+        provider,
+        status === 429
+          ? "busy"
+          : status === 408 || status === 504
+            ? "timeout"
+            : status >= 500
+              ? "down"
+              : status === 401 || status === 403
+                ? "permission"
+                : "rejected",
+      );
+    }
+  }
+  recordJobSourcesSuccess("boards", provider);
+};
+
 export type JobSourceOptions = {
   /** Required: the host supplies its authorized, bounded egress transport. */
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -266,6 +302,9 @@ export const createJobSource = (options: JobSourceOptions) => {
       const combined = signal
         ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
         : AbortSignal.timeout(timeout);
+      // The caller's signal is a cancel; our own deadline is the provider timing out.
+      const stopped = () =>
+        signal?.aborted ? "cancelled" : combined.aborted ? "timeout" : undefined;
       const seen = new Set<string>();
       const pageSize = 100;
       for (let page = 0; page < maxPages; page++) {
@@ -283,9 +322,7 @@ export const createJobSource = (options: JobSourceOptions) => {
             },
           );
         } catch {
-          result.issues.push({
-            code: combined.aborted ? "cancelled" : "network",
-          });
+          result.issues.push({ code: stopped() ?? "network" });
           break;
         }
         if (!response.ok) {
@@ -306,9 +343,7 @@ export const createJobSource = (options: JobSourceOptions) => {
           if (!Array.isArray(raw)) throw new Error("Invalid response");
           rows = raw;
         } catch {
-          result.issues.push({
-            code: combined.aborted ? "cancelled" : "invalid-response",
-          });
+          result.issues.push({ code: stopped() ?? "invalid-response" });
           break;
         }
         for (const row of rows) {
@@ -335,6 +370,7 @@ export const createJobSource = (options: JobSourceOptions) => {
       }
       if (result.issues.length)
         result.status = result.jobs.length ? "partial" : "failed";
+      recordOutcome(result);
       return result;
     },
   };
