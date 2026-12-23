@@ -59,3 +59,29 @@ retains board case and Lever region, and returns `null` for custom domains,
 credentials, non-default ports or invalid identifiers. Recognition does not verify
 that a board exists or that a particular job is still open; use the bounded feed
 adapter to check its published listings.
+
+## Health
+
+`@absolutejs/job-sources/health` gives `@absolutejs/health` one check,
+`job_sources_boards`, and there is nothing to wire: every `list` records its
+outcome, judged per provider (`greenhouse`, `lever`, `ashby`).
+
+```ts
+import { createHealthChecker } from "@absolutejs/health";
+import { createJobSourcesHealthChecks } from "@absolutejs/job-sources/health";
+
+const checker = createHealthChecker({ checks: createJobSourcesHealthChecks() });
+```
+
+A provider that times out, can't be reached, answers 5xx or something
+unreadable, or rate limits fails after repeated failures; a 401/403 (refused)
+fails at once. A 404 (a board that no longer exists) counts as a refused
+request. The app's own limits (`maxJobs`, `maxPages`) and bad listings say
+nothing about the provider and aren't counted, and neither is the caller's
+cancel. The check keeps provider names and outcome kinds only: never a board,
+listing or response body.
+
+Since 0.3.0 an issue's `code` is `timeout` when the source's own deadline
+(`timeoutMs`) ran out, and `cancelled` only when the caller's signal did.
+
+`@absolutejs/health` 0.6 or 0.7 is an optional peer, used for types only.
